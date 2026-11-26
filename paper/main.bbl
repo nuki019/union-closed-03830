@@ -1,0 +1,62 @@
+\begin{thebibliography}{10}
+
+\bibitem{AlweissHuangSellke2022}
+Ryan Alweiss, Brice Huang, and Mark Sellke.
+\newblock Improved lower bound for {F}rankl's union-closed sets conjecture,
+  2022.
+
+\bibitem{BruhnSchaudt2015}
+Henning Bruhn and Oliver Schaudt.
+\newblock The journey of the union-closed sets conjecture.
+\newblock {\em Graphs and Combinatorics}, 31(6):2043--2074, 2015.
+
+\bibitem{Cambie2023}
+Stijn Cambie.
+\newblock Better bounds for the union-closed sets conjecture using the entropy
+  approach, 2023.
+
+\bibitem{ChaseLovett2022}
+Zachary Chase and Shachar Lovett.
+\newblock Approximate union closed conjecture, 2022.
+
+\bibitem{CostaSadhu2026}
+Simone Costa and Ankan Sadhu.
+\newblock Beyond {L}iu's $0.382709$ threshold for the union-closed sets
+  conjecture, 2026.
+
+\bibitem{MouraUllrich2021}
+Leonardo de~Moura and Sebastian Ullrich.
+\newblock The {L}ean 4 theorem prover and programming language.
+\newblock In {\em Automated Deduction -- CADE 28}, volume 12699 of {\em Lecture
+  Notes in Computer Science}, pages 625--635. Springer, 2021.
+
+\bibitem{Gilmer2022}
+Justin Gilmer.
+\newblock A constant lower bound for the union-closed sets conjecture, 2022.
+
+\bibitem{Liu2024}
+Jingbo Liu.
+\newblock Improving the lower bound for the union-closed sets conjecture via
+  conditionally i.i.d.\ coupling, 2024.
+\newblock Revised 2024/2025.
+
+\bibitem{Pebody2022}
+Luke Pebody.
+\newblock Extension of a method of {G}ilmer, 2022.
+
+\bibitem{Sawin2022}
+Will Sawin.
+\newblock An improved lower bound for the union-closed set conjecture, 2022.
+
+\bibitem{Mathlib2020}
+{The mathlib Community}.
+\newblock The {L}ean mathematical library.
+\newblock In {\em Proceedings of the 9th ACM SIGPLAN International Conference
+  on Certified Programs and Proofs (CPP 2020)}, pages 367--381. ACM, 2020.
+
+\bibitem{Yu2023}
+Lei Yu.
+\newblock Dimension-free bounds for the union-closed sets conjecture.
+\newblock {\em Entropy}, 25(5):767, 2023.
+
+\end{thebibliography}

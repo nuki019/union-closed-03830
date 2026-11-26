@@ -1,0 +1,700 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amsthm,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\emergencystretch=2em
+\allowdisplaybreaks
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\cUC}{c_{\mathrm{UC}}}
+\newcommand{\chiM}{c_{\mathrm{hi}}}
+\newcommand{\cloM}{c_{\mathrm{lo}}}
+\newcommand{\code}[1]{\text{\small\texttt{#1}}}
+
+\title{\textbf{Breaking the Single-Coordinate Barrier for the Union-Closed Sets Conjecture: A Formally Verified $0.3830$ Lower Bound}}
+
+\author{Fanyi Wei\\
+\small Harbin Institute of Technology}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Frankl's union-closed sets conjecture (1979) asserts that in every finite union-closed family $\F$ containing a nonempty set, some element belongs to at least half of the sets in $\F$. Following Gilmer's breakthrough entropic method ($0.01$), a rapid sequence of improvements pushed the universal frequency lower bound $\cUC$ to $(3-\sqrt{5})/2 \approx 0.381966$, then $0.38234$ (Sawin, Yu, Cambie), $0.382709$ via conditionally i.i.d.\ couplings (Liu), and recently $0.38288525$ via tuned two-protocol couplings (Costa--Sadhu, arXiv:2610.02295).
+
+In this paper we make three contributions. First, we prove an exact \emph{single-coordinate barrier theorem}: any structure-oblivious conditionally i.i.d.\ coupling criterion---even with arbitrarily many protocols, $k$-way unions, fixed-block sequential couplings, or permutation averaging---cannot exceed $c_* = 1 - \widehat{m} \approx 0.3828852599667978$, showing that Costa--Sadhu's bound lies within $10^{-8}$ of the absolute ceiling of the single-coordinate paradigm. Second, we break this barrier and prove
+\[
+  \cUC \ge \frac{383}{1000} = 0.3830.
+\]
+Our proof exploits a structural invariant of union-closed families that single-coordinate methods ignore: freezing any prefix of coordinates yields union-closed suffix fibers. Combining a \emph{greedy coordinate ordering} (via adjacent swaps), an \emph{unconditional weighted fiber inequality}, and a four-line \emph{finite-sum martingale second-moment reduction}, we reduce the global problem to two explicit two-variable pointwise inequalities reusing Costa--Sadhu's tuned coupling kernel ($\ell_0 = 1409/2000$). Third, we provide a complete, end-to-end formal verification in Lean~4 (v4.36.0, Mathlib v4.36.0) of both the Costa--Sadhu baseline ($38288525/100000000$) and our breakthrough bound ($383/1000$), using a custom pure-kernel fixed-precision ($S = 2^{56}$) integer interval-arithmetic certificate engine with zero \code{sorry}, zero \code{native\_decide}, and only the standard axioms \code{[propext, Classical.choice, Quot.sound]}. The complete Lean~4 codebase and verification artifacts are publicly available at \url{https://github.com/nuki019/union-closed-03830}.
+\end{abstract}
+
+\tableofcontents
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+% ============================================================================
+
+A finite family $\F$ of finite sets is \emph{union-closed} if $A \cup B \in \F$ for all $A, B \in \F$. Frankl's union-closed sets conjecture (1979; see the survey~\cite{BruhnSchaudt2015}) asserts that every finite union-closed family $\F$ containing at least one nonempty set has an element appearing in at least $\frac{1}{2}|\F|$ members of $\F$. Formally, let $\cUC$ denote the supremum of all constants $c \in [0, 1]$ such that for every $n \in \N$ and every finite union-closed family $\F \subseteq 2^{\{1,\dots,n\}}$ containing a nonempty member, there exists $x \in \{1,\dots,n\}$ with $|\{A \in \F : x \in A\}| \ge c|\F|$. Frankl's conjecture states that $\cUC = 1/2$.
+
+For over four decades, no positive constant lower bound on $\cUC$ was known. In November 2022, Gilmer~\cite{Gilmer2022} achieved a landmark breakthrough using Shannon entropy, proving $\cUC \ge 0.01$ by analyzing the entropy of $A \cup B$ for two independent uniform draws $A, B \sim \mathrm{Unif}(\F)$. Almost immediately, Alweiss, Huang, and Sellke~\cite{AlweissHuangSellke2022}, Chase and Lovett~\cite{ChaseLovett2022}, Pebody~\cite{Pebody2022}, and Sawin~\cite{Sawin2022} sharpened Gilmer's approximate-union-closed inequality to the golden-ratio threshold $\frac{3-\sqrt{5}}{2} \approx 0.381966011$. Sawin~\cite{Sawin2022} further showed that coupling $A$ and $B$ via a shared randomness source (beyond independent draws) breaks the $\frac{3-\sqrt{5}}{2}$ barrier, and subsequent refinements by Yu~\cite{Yu2023} and Cambie~\cite{Cambie2023} reached $\cUC \ge 0.38234$.
+
+A major conceptual advance was introduced by Jingbo Liu~\cite{Liu2024}, who formalized a general framework of \emph{conditionally i.i.d.\ sequential couplings} and constructed an explicit shared-coin protocol (Liu's Example~5) whose convex combination with the independent protocol yields a threshold of $0.3827090879\dots$ modulo an analytic inequality. Very recently, Simone Costa and Ankan Sadhu~\cite{CostaSadhu2026} rigorously established Liu's $0.382709$ threshold and, by tuning the coupling parameter to $\ell_0 = 1409/2000$ and establishing a bivariate kernel product bound together with a tight mixture inequality, improved the universal lower bound to
+\[
+  \cUC \ge 0.3828852549\dots
+\]
+
+\subsection{Main Results}
+
+Our first result explains why the single-coordinate coupling paradigm has essentially hit a wall right at Costa--Sadhu's bound.
+
+\begin{theorem}[Exact Single-Coordinate Coupling Barrier]
+\label{thm:barrier}
+Consider any convex combination of the independent protocol (weight $w_0 \ge 0$) and any collection of conditionally i.i.d.\ 2-copy sequential protocols $\{\pi_j\}_{j \ge 1}$ (weights $w_j \ge 0$, $w_0 + \sum_{j \ge 1} w_j = 1$) satisfying the single-coordinate entropy inequality
+\[
+  w_0\,\E_{P^{\otimes 2}}[H(XY)] + \sum_{j \ge 1} w_j \inf_{\rho \in \C_3(P)} \E_{\rho}[H(r_j(X,Y))] \ge \E_P[H(X)]
+\]
+for every probability measure $P$ on $[0,1]$ with $\E_P[X] > m$ and $\E_P[H(X)] > 0$, where $\C_3(P)$ denotes the class of conditionally i.i.d.\ couplings with marginal $P$. Then necessarily
+\[
+  m \ge \widehat{m} := \frac{1}{2} + \max_{q \in (0,1)} \frac{q H(q) - \frac{1}{2} H(q^2)}{\ln 2} = \frac{1}{2} + \frac{(1 - q_*)\ln(1 + q_*)}{2\ln 2} \approx 0.6171147400332022,
+\]
+where $q_* \approx 0.6909077387254078$ is the unique root in $(0,1)$ of $(1-q)\ln(1-q) + q\ln(1+q) = 0$. Consequently, no single-coordinate coupling criterion can prove a union-closed lower bound exceeding
+\[
+  c_* := 1 - \widehat{m} \approx 0.3828852599667978.
+\]
+\end{theorem}
+
+Moreover, as we show in Section~\ref{sec:barrier}, the same ceiling $c_*$ persists for $k$-way unions ($k \ge 3$), fixed $B$-coordinate block sequential couplings, and structure-oblivious coordinate permutation averaging.
+
+Our second and primary mathematical result breaks through this barrier by exploiting the \emph{union-closed fiber structure} of $\F$.
+
+\begin{theorem}[Main Theorem: Formally Verified $0.3830$ Lower Bound]
+\label{thm:main}
+For every $n \in \N$ and every finite union-closed family $\F \subseteq 2^{\mathrm{Fin}\,n}$ containing at least one nonempty set, there exists $x \in \mathrm{Fin}\,n$ such that
+\[
+  \frac{383}{1000}\,|\F| \le |\{A \in \F : x \in A\}|.
+\]
+In particular, $\cUC \ge \frac{383}{1000} = 0.3830$.
+\end{theorem}
+
+As a foundation and independent verification of the prior state of the art, we also formally verify Costa--Sadhu's baseline bound~\cite{CostaSadhu2026}.
+
+\begin{theorem}[Formally Verified Baseline Bound~\cite{CostaSadhu2026}]
+\label{thm:baseline}
+For every $n \in \N$ and every finite union-closed family $\F \subseteq 2^{\mathrm{Fin}\,n}$ containing at least one nonempty set, there exists $x \in \mathrm{Fin}\,n$ such that
+\[
+  \frac{38288525}{100000000}\,|\F| \le |\{A \in \F : x \in A\}|.
+\]
+\end{theorem}
+
+Both Theorem~\ref{thm:baseline} (\code{baseline\_uc\_2610\_02295}) and Theorem~\ref{thm:main} (\code{target\_uc\_03830}) are completely formalized and kernel-verified in Lean~4.36.0 with Mathlib~v4.36.0~\cite{MouraUllrich2021,Mathlib2020}, depending exclusively on Lean's three standard foundational axioms \code{[propext, Classical.choice, Quot.sound]} with zero \code{sorry} and zero \code{native\_decide}.
+
+\subsection{Overview of Proof Ideas and Methodology}
+
+Why does the single-coordinate approach stall at $c_* \approx 0.38288526$? As Theorem~\ref{thm:barrier} reveals, the tight bottleneck occurs on two-point conditional zero-probability distributions $P_q = (1 - m/q)\delta_0 + (m/q)\delta_q$ with $q \approx q_* \approx 0.6909$. For such a coordinate, its conditional zero probability $S \in \{0, q\}$ has a \emph{strictly elevated second moment}: $\E[S^2] = q\,\E[S] > s_*\,\E[S]$ for any threshold $s_* < q_*$.
+
+Our breakthrough converts this liability into an asset via three tightly interlocked ingredients:
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Greedy Coordinate Ordering}: By repeatedly swapping any remaining coordinate whose two-protocol union entropy surplus exceeds $(1+\gamma)$ times its conditional entropy to the front, we partition the $n$ coordinates into a prefix $A = \{0,\dots,r-1\}$ of ``good'' coordinates and a suffix $B = \{r,\dots,n-1\}$ of ``hard'' coordinates whose coarse $A$-conditional zero probabilities $S_k(\alpha) = \Prob(X_{r+k}=0 \mid X_{<r}=\alpha)$ fail the $(1+\gamma)$-surplus test.
+  \item \textbf{Martingale Second-Moment Reduction}: For every hard suffix coordinate $r+k \in B$, a first two-variable inequality (\hyperref[eq:ineqA]{\textsc{Ineq~A}}) forces the second moment $\E[S_k(S_k - s_*)] > 0$ (where $s_* = 6627/10000$). Refining from the coarse prefix $\alpha \in \{0,1\}^r$ to the full prefix $v \in \{0,1\}^{r+k}$ gives the exact tower identity $\E[S_k x_k] = \E[S_k^2]$, where $x_k(v) = \Prob(X_{r+k}=0 \mid X_{<r+k}=v)$. A four-line elementary finite-sum inequality (\emph{martingale absolute-difference bound}) then converts $\E[S_k(S_k - s_*)] > 0$ into a lower bound on $\E[(S_k - m_0) H(x_k)]$ controlled by a second two-variable inequality (\hyperref[eq:ineqB]{\textsc{Ineq~B}}).
+  \item \textbf{Unconditional $A$-Frozen Union-Closed Fiber Inequality}: Summing over all $k \in B$ and grouping by the frozen prefix $\alpha \in \{0,1\}^r$, each nonempty suffix fiber $T_\alpha = \{y \in \{0,1\}^{n-r} : (\alpha, y) \in S'\}$ is \emph{itself union-closed}. Applying the Milestone~1 mixture inequality unconditionally to each $T_\alpha$ (without needing any nonempty-member hypothesis!) shows that the aggregated fiber offset $\sum_{k \in B} \E[(S_k - m_0) H(x_k)]$ is nonpositive, yielding the contradiction $(1+\gamma)\ln|\F| \le \ln|\F|$.
+\end{enumerate}
+
+A major structural and engineering advantage of this proof is that it \emph{reuses 100\% of Costa--Sadhu's tuned kernel} ($\ell_0 = 1409/2000$) and its Bernstein polynomial certificate. Moreover, because the strict surplus parameter $\gamma = 10^{-5}$ keeps both target functions $F_A, F_B$ bounded away from zero by at least $+5.4 \times 10^{-5}$ on the compact rectangle $Q_2 = [1/2048, 25] \times [0, 23/25]$, Milestone~2 requires \emph{no second-order Hessian certificates} at all---only first-order mean-value interval trees!
+
+\paragraph{Transparent Research Methodology.}
+Our workflow combined three complementary layers: (i)~human-guided mathematical diagnosis of the single-coordinate barrier (Theorem~\ref{thm:barrier}) and formulation of the greedy-ordering / frozen-fiber / martingale second-moment reduction; (ii)~external Python numerical optimization and outward-rounded interval branch-and-bound scripts (\code{scripts/gen\_baseline\_cert.py} and \code{scripts/gen\_m2\_cert.py}) to discover rational parameters and minimal certificate trees; and (iii)~end-to-end formal verification inside the Lean~4 kernel, where every analytic tail bound, every interval arithmetic operation, and every certificate tree is checked from first principles without trusting any external Python code.
+
+% ============================================================================
+\section{Preliminaries and Conditionally i.i.d.\ Sequential Coupling}
+\label{sec:prelim}
+% ============================================================================
+
+Throughout this paper, $\ln$ denotes the natural logarithm, and $H : [0,1] \to \R$ denotes the binary Shannon entropy in nats:
+\[
+  H(x) := -\bigl(x \ln x + (1-x)\ln(1-x)\bigr),
+\]
+with the convention $0 \ln 0 = 0$ (matching \code{binEnt} and \code{H\_bin} in our Lean formalization). For a finite probability mass function $p : \Omega \to [0,1]$ on a finite type $\Omega$, its Shannon entropy is $H(p) := -\sum_{\omega \in \Omega} p(\omega)\ln p(\omega)$.
+
+\subsection{Union-Closed Families as Bit-Vector Sets}
+
+Identifying each subset $A \subseteq \mathrm{Fin}\,n$ with its indicator vector $\mathbf{1}_A \in \{0,1\}^n$ (\code{toIndicator} in \code{Coupling.lean}, with \code{Bool} values \code{false} $= 0$, \code{true} $= 1$), a family $\F \subseteq 2^{\mathrm{Fin}\,n}$ corresponds bijectively to $S \subseteq \{0,1\}^n$ with $|S| = |\F|$. Union-closedness of $\F$ is equivalent to closure of $S$ under coordinatewise Boolean OR ($\vee$, \code{vecOr}): $x, y \in S \implies x \vee y \in S$.
+
+Let $p = \mathrm{Unif}(S)$ be the uniform distribution on a nonempty union-closed set $S \subseteq \{0,1\}^n$, and let $X = (X_0, \dots, X_{n-1}) \sim p$. For each coordinate $i \in \{0,\dots,n-1\}$ and prefix $v \in \{0,1\}^i$:
+\begin{itemize}[leftmargin=2em]
+  \item $P_i(v) := \Prob(X_{<i} = v)$ denotes the prefix marginal (\code{prefixMarg}),
+  \item $x_i(v) := \Prob(X_i = 0 \mid X_{<i} = v)$ denotes the conditional zero probability (\code{condZeroProb}, defined as $0$ when $P_i(v) = 0$),
+  \item $p_i := \Prob(X_i = 0) = \sum_v P_i(v) x_i(v)$ denotes the marginal zero probability (\code{coordZeroProb}),
+  \item $H_i := H(X_i \mid X_{<i}) = \sum_v P_i(v) H(x_i(v))$ denotes the conditional entropy (\code{coordCondEnt}).
+\end{itemize}
+By the chain rule (\code{shannonEnt\_chain\_rule}), $\sum_{i=0}^{n-1} H_i = H(X) = \ln|S|$. Moreover, $x \in \mathrm{Fin}\,n$ has frequency $|\{A \in \F : x \in A\}| / |\F| = 1 - p_x$, so proving $\cUC \ge 1 - m$ reduces (for $|\F| \ge 2$) to deriving a contradiction from the assumption that $p_i > m$ for all $i \in \mathrm{Fin}\,n$.
+
+\subsection{Finite Conditionally i.i.d.\ Sequential Protocols}
+
+Following Liu~\cite{Liu2024} and Costa--Sadhu~\cite{CostaSadhu2026}, we consider finite auxiliary-space sequential coupling protocols (\code{FinCondIIDProtocol} in \code{Coupling.lean}). A protocol $\pi = (\mathcal{U}, \mu, \theta)$ consists of a finite auxiliary alphabet $\mathcal{U}$, a probability distribution $\mu$ on $\mathcal{U}$, and a transition function $\theta : [0,1] \times \mathcal{U} \to [0,1]$ such that $\sum_{u \in \mathcal{U}} \mu(u)\theta(x, u) = x$ for all $x \in [0,1]$.
+
+Given $p$ on $\{0,1\}^n$, the protocol $\pi$ generates a coupled pair $(X, Y) \in \{0,1\}^n \times \{0,1\}^n$ sequentially: at step $i$, draw $U_i \sim \mu$ independently of the past; conditioned on $(X_{<i}, Y_{<i}, U_i) = (v_1, v_2, u)$, draw $X_i$ and $Y_i$ independently with $\Prob(X_i = 0) = \theta(x_i(v_1), u)$ and $\Prob(Y_i = 0) = \theta(x_i(v_2), u)$. Standard induction on $n$ shows:
+\begin{enumerate}[leftmargin=2em]
+  \item Both marginals equal $p$: $X \sim p$ and $Y \sim p$ (\code{coupledPMF\_marg\_fst}, \code{coupledPMF\_marg\_snd}).
+  \item Since $S$ is union-closed, $X \vee Y \in S$ almost surely, so $H(X \vee Y) \le \ln|S|$ (proved as \code{shannonEnt\_unionMarg\_coupledPMF\_le}).
+  \item By the chain rule and conditioning reduces entropy (\code{shannonEnt\_union\_coupledPMF\_ge}),
+  \[
+    H(X \vee Y) \ge \sum_{i=0}^{n-1} \sum_{v_1, v_2 \in \{0,1\}^i} Q_i^\pi(v_1, v_2)\, H\bigl(r_\pi(x_i(v_1), x_i(v_2))\bigr),
+  \]
+  where $Q_i^\pi$ is the coupled prefix distribution (\code{coupledPrefixMarg}) and the \emph{union-zero kernel} is
+  \[
+    r_\pi(x, y) := \sum_{u \in \mathcal{U}} \mu(u)\,\theta(x, u)\,\theta(y, u).
+  \]
+  \item Because $Q_i^\pi$ is a finite convex combination of product measures over auxiliary histories $u_{<i} \in \mathcal{U}^i$, Cauchy--Schwarz yields positive correlation for every function $\psi : [0,1] \to \R$ (\code{coupledPrefixMarg\_prod\_ge\_sq}):
+  \begin{equation}
+  \label{eq:cs}
+    \sum_{v_1, v_2 \in \{0,1\}^i} Q_i^\pi(v_1, v_2)\,\psi(x_i(v_1))\,\psi(x_i(v_2)) \ge \biggl(\sum_{v \in \{0,1\}^i} P_i(v)\,\psi(x_i(v))\biggr)^2.
+  \end{equation}
+\end{enumerate}
+
+We use two concrete protocols:
+\begin{itemize}[leftmargin=2em]
+  \item The \textbf{independent protocol} $\pi_0$ (\code{indepProtocol}): $|\mathcal{U}| = 1$, $\theta(x, \cdot) = x$, with $r_{\pi_0}(x,y) = xy$ and $Q_i^{\pi_0}(v_1,v_2) = P_i(v_1)P_i(v_2)$.
+  \item \textbf{Liu's Example~5 protocol} $\pi_{\ell_0}$ (\code{example5Protocol}): $\mathcal{U} = \{-1, +1\}$ with uniform fair coin $\mu(\pm 1) = 1/2$, and $\theta(x, \pm 1) = x \pm f(x)$ where $f(x) = \ell_0 x(1-x)$ and
+  \[
+    \ell_0 := \frac{1409}{2000} = 0.7045, \qquad \tau_0 := \ell_0^2 = \frac{1985281}{4000000} = 0.49632025.
+  \]
+  Its union-zero kernel is $r_{\ell_0}(x, y) = xy\bigl(1 + \tau_0 (1-x)(1-y)\bigr)$ (\code{rTuned}), with diagonal $g_{\ell_0}(x) := r_{\ell_0}(x, x) = x^2\bigl(1 + \tau_0 (1-x)^2\bigr)$ (\code{gTuned}).
+\end{itemize}
+
+Define the profile $\psi(x) := \sqrt{H(g_{\ell_0}(x))}$. For any weights $w_0, w_4 \ge 0$ with $w_0 + w_4 = 1$, define the per-coordinate two-protocol union entropy lower bound (\code{coordL})
+\begin{equation}
+\label{eq:coordL}
+  L_i(w_0, w_4) := w_0 \sum_{v_1, v_2} P_i(v_1)P_i(v_2)\, H\bigl(x_i(v_1)x_i(v_2)\bigr) + w_4 \biggl(\sum_v P_i(v)\,\psi(x_i(v))\biggr)^2.
+\end{equation}
+Combining~\eqref{eq:cs} with Costa--Sadhu's tuned kernel product bound $H(r_{\ell_0}(x,y)) \ge \psi(x)\psi(y)$ (\code{kernel\_bound\_tuned}, proved in Section~\ref{sec:analytic}) immediately yields (\code{sum\_coordL\_le\_log\_card}):
+\begin{equation}
+\label{eq:sumL}
+  \sum_{i=0}^{n-1} L_i(w_0, w_4) \le \ln|S|.
+\end{equation}
+
+% ============================================================================
+\section{The Exact Single-Coordinate Coupling Barrier}
+\label{sec:barrier}
+% ============================================================================
+
+Before presenting our breakthrough construction, we prove Theorem~\ref{thm:barrier}, establishing the exact theoretical ceiling of all single-coordinate conditionally i.i.d.\ coupling criteria.
+
+\begin{proof}[Proof of Theorem~\ref{thm:barrier}]
+Suppose $w_0 \ge 0$ and $\{w_j\}_{j \ge 1}$ with $w_0 + \sum_{j \ge 1} w_j = 1$, together with 2-copy kernels $\{r_j\}$, satisfy the single-coordinate inequality for a given $m \in (0, 1)$. We test the inequality on two families of distributions on $[0, 1]$ with mean $m$ (by continuity, the inequality holds at mean $m$).
+
+\medskip\noindent\textbf{Test Distribution 1 (forcing $w_0 \ge \frac{1}{2m}$).}
+Fix $y \in (0,1)$ and let $\varepsilon > 0$ be small. Define the three-point distribution
+\[
+  P_\varepsilon := \bigl(1 - m - \varepsilon(1-y)\bigr)\delta_0 + (m - \varepsilon y)\delta_1 + \varepsilon\delta_y,
+\]
+which satisfies $\E_{P_\varepsilon}[X] = m$ and $\E_{P_\varepsilon}[H(X)] = \varepsilon H(y)$. Set $\lambda := \sqrt{\varepsilon} \in (0,1)$ and decompose $P_\varepsilon = (1-\lambda)Q_B + \lambda Q_A$, where
+\[
+  Q_A := \Bigl(1 - \frac{\varepsilon}{\lambda}\Bigr)\delta_0 + \frac{\varepsilon}{\lambda}\delta_y, \qquad
+  Q_B := \Bigl(1 - \frac{m - \varepsilon y}{1-\lambda}\Bigr)\delta_0 + \frac{m - \varepsilon y}{1-\lambda}\delta_1.
+\]
+For sufficiently small $\varepsilon > 0$, both $Q_A$ and $Q_B$ are valid probability measures on $[0,1]$, so $\rho_\varepsilon := (1-\lambda)Q_B^{\otimes 2} + \lambda Q_A^{\otimes 2}$ belongs to $\C_3(P_\varepsilon)$. Crucially, $\rho_\varepsilon$ completely separates the atoms $1$ and $y$:
+\begin{itemize}[leftmargin=2em]
+  \item Under $Q_B^{\otimes 2}$, $(X, Y) \in \{0,1\}^2$, where every valid union-zero kernel satisfies $r_j(x,y) \in \{0,1\}$ and hence $H(r_j(X,Y)) = 0$.
+  \item Under $Q_A^{\otimes 2}$, the only pair with $H(r_j(X,Y)) > 0$ is $(y,y)$, which occurs with probability $\lambda (\varepsilon/\lambda)^2 = \varepsilon^{3/2} = o(\varepsilon)$.
+\end{itemize}
+Therefore, $\inf_{\rho \in \C_3(P_\varepsilon)} \E_\rho[H(r_j(X,Y))] \le \varepsilon^{3/2} \ln 2 = o(\varepsilon)$ for every protocol $\pi_j$. (Moreover, one checks that the Hirschfeld--Gebelein--R\'enyi maximal correlation of $\rho_\varepsilon$ is $O(\sqrt{\varepsilon}) \to 0$, so the same conclusion holds even for protocols restricted to maximal correlation classes.) Meanwhile, the independent protocol yields
+\[
+  \E_{P_\varepsilon^{\otimes 2}}[H(XY)] = 2(m - \varepsilon y)\varepsilon H(y) + \varepsilon^2 H(y^2) = 2m\varepsilon H(y) + O(\varepsilon^2).
+\]
+Substituting into the single-coordinate inequality, dividing by $\varepsilon H(y) > 0$, and letting $\varepsilon \to 0^+$ forces
+\begin{equation}
+\label{eq:w0_lower}
+  w_0 \ge \frac{1}{2m}.
+\end{equation}
+
+\medskip\noindent\textbf{Test Distribution 2 (locking the upper bound $c_*$).}
+For any $q \in [m, 1)$, let $a := m/q \in (0, 1]$ and consider $P_q := (1-a)\delta_0 + a\delta_q$, which has mean $m$ and entropy $a H(q)$. Since $P_q^{\otimes 2} \in \C_3(P_q)$ and $H(r_j(q,q)) \le \ln 2$ for every binary kernel $r_j$, the inequality gives
+\[
+  a^2\Bigl(w_0 H(q^2) + (1 - w_0)\ln 2\Bigr) \ge a H(q)
+  \implies \frac{m}{q}\Bigl(w_0 H(q^2) + (1 - w_0)\ln 2\Bigr) \ge H(q).
+\]
+Since $H(q^2) \le \ln 2$, the left-hand side is nonincreasing in $w_0$. Substituting~\eqref{eq:w0_lower} yields
+\[
+  \frac{m}{q}\left(\frac{H(q^2)}{2m} + \Bigl(1 - \frac{1}{2m}\Bigr)\ln 2\right) \ge H(q),
+\]
+which rearranges directly to
+\[
+  m \ge \frac{1}{2} + \frac{q H(q) - \frac{1}{2} H(q^2)}{\ln 2}.
+\]
+Differentiating $\phi(q) := q H(q) - \frac{1}{2} H(q^2)$ on $(0,1)$ gives
+\begin{align*}
+  \phi'(q) &= H(q) + q\ln\frac{1-q}{q} - q\ln\frac{1-q^2}{q^2} \\
+  &= -\ln(1-q) + q\ln(1-q) - q\ln(1+q)
+  = -\bigl((1-q)\ln(1-q) + q\ln(1+q)\bigr).
+\end{align*}
+Thus $\phi(q)$ achieves its unique maximum at the root $q_* \approx 0.6909077387254078$ of $(1-q)\ln(1-q) + q\ln(1+q) = 0$. At $q = q_*$, substituting $(1-q_*)\ln(1-q_*) = -q_*\ln(1+q_*)$ simplifies $\phi(q_*)$ to $\frac{1}{2}(1-q_*)\ln(1+q_*)$, yielding $\widehat{m} \approx 0.6171147400332022$ and $c_* = 1 - \widehat{m} \approx 0.3828852599667978$.
+\end{proof}
+
+\begin{remark}[Invariance of the Barrier $c_*$ under Natural Generalizations]
+Three natural extensions of the single-coordinate paradigm remain trapped below $c_*$:
+\begin{enumerate}[leftmargin=2em]
+  \item \emph{$k$-way unions ($k \ge 3$)}: In Test~1, the $k$-way independent union yields $k m^{k-1}\varepsilon H(y)$, and for $m \approx 0.617$ we have $k m^{k-1} < 2m$ for all $k \ge 3$ (e.g., $3m^2 \approx 1.142 < 2m \approx 1.234$); in Test~2, the factor $a^{k-1} < a$ also degrades strictly.
+  \item \emph{Fixed $B$-coordinate block sequential couplings}: Taking $B$-fold independent products of $P_\varepsilon$ and $P_q$ reproduces the exact same ceiling $c_*$.
+  \item \emph{Structure-oblivious permutation averaging}: Consider a distribution with $10$ latent bits each duplicated $100M$ times with tiny noise, controlling $M$ data bits whose conditional distribution given the latent bits is $P_\varepsilon$ or $P_q$. Under $1 - o(1)$ of all coordinate permutations, the latent bits are revealed before almost all data bits, so any inequality relying solely on the entropy chain rule and permutation averaging---without using union-closedness of fibers---is still bounded by $c_*$.
+\end{enumerate}
+\end{remark}
+
+% ============================================================================
+\section{Greedy Ordering, Frozen Fibers, and Martingale Second-Moment Reduction}
+\label{sec:breakthrough}
+% ============================================================================
+
+To break the $c_* \approx 0.38288526$ barrier, we exploit a structural property of union-closed sets that is invisible to abstract probability distributions on $\{0,1\}^n$: for any $r \le n$ and any prefix $\alpha \in \{0,1\}^r$, the \emph{$A$-frozen fiber}
+\[
+  T_\alpha := \{y \in \{0,1\}^{n-r} : (\alpha, y) \in S\}
+\]
+is \emph{itself union-closed} (\code{frozenFiber\_unionClosed}), because $(\alpha, y_1) \vee (\alpha, y_2) = (\alpha, y_1 \vee y_2)$.
+
+\subsection{Exact Rational Parameters}
+
+Table~\ref{tab:params} lists every rational parameter used in Milestones~1 and~2, matching the exact definitions in \code{KernelBound.lean} and \code{Milestone2Analytic.lean}.
+
+\begin{table}[ht]
+\centering
+\caption{Exact rational parameters in Milestones~1 and~2.}
+\label{tab:params}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Symbol & Lean Constant & Exact Rational Value & Decimal Approximation \\
+\midrule
+$\ell_0$ & \code{ell0} & $1409 / 2000$ & $0.7045$ \\
+$\tau_0 = \ell_0^2$ & \code{tau0} & $1985281 / 4000000$ & $0.49632025$ \\
+$m_0$ & \code{m0} & $2468459 / 4000000$ & $0.61711475$ ($1-m_0 = 0.38288525$) \\
+$\alpha_0$ & \code{alpha0} & $8102221 / 10000000$ & $0.8102221$ \\
+$\beta_0$ & \code{beta0} & $1897779 / 10000000$ & $0.1897779$ \\
+\midrule
+$m$ & \code{m\_target} & $617 / 1000$ & $0.6170$ ($1-m = 0.3830$) \\
+$w_0'$ & \code{w0\_m2} & $4089 / 5000$ & $0.8178$ \\
+$w_4'$ & \code{w4\_m2} & $911 / 5000$ & $0.1822$ \\
+$s_*$ & \code{s\_star} & $6627 / 10000$ & $0.6627$ \\
+$\mu$ & \code{mu\_m2} & $37 / 2000$ & $0.0185$ \\
+$\lambda$ & \code{lam\_m2} & $477 / 50000$ & $0.00954$ \\
+$\gamma$ & \code{gamma\_m2} & $1 / 100000$ & $0.00001$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+From these parameters we define three derived linear coefficients used in Section~\ref{sec:analytic}:
+\begin{align*}
+  c_A &:= \frac{1+\gamma}{2m} \approx 0.810380875, \\
+  \chiM &:= \frac{1+\gamma+\lambda(1+m_0-s_*)}{2m} \approx 0.817759414, \qquad
+  \cloM := \frac{1+\gamma-\lambda(1+s_*-m_0)}{2m} \approx 0.802297501,
+\end{align*}
+which satisfy $0 < \cloM < c_A < \chiM < w_0'$ (with $w_0' - \chiM \approx 4.06 \times 10^{-5} > 0$).
+
+\subsection{Unconditional Weighted Union-Closed Fiber Inequality}
+
+A subtle but crucial point is that a nonempty frozen fiber $T_\alpha$ may have $|T_\alpha| = 1$, or $k = n-r = 0$, or may fail to contain a nonempty set. The following lemma applies to \emph{every} nonempty union-closed set without any such side condition.
+
+\begin{lemma}[Unconditional Weighted Fiber Inequality; \code{weighted\_unionClosed\_fiber\_le}]
+\label{lem:fiber}
+Let $T \subseteq \{0,1\}^k$ be any nonempty union-closed set (allowing $k = 0$ or $|T| = 1$), and let $Y \sim \mathrm{Unif}(T)$. Suppose $(\alpha_0, \beta_0, m_0)$ and $\psi(x) = \sqrt{H(g_{\ell_0}(x))}$ satisfy the Milestone~1 mixture inequality
+\begin{equation}
+\label{eq:M0}
+  2 m_0\bigl(\alpha_0 H(xy) + \beta_0 \psi(x)\psi(y)\bigr) \ge x H(y) + y H(x)
+  \qquad \forall x, y \in [0, 1].
+\end{equation}
+Then
+\[
+  \sum_{j=0}^{k-1} \bigl(\Prob(Y_j = 0) - m_0\bigr)\, H(Y_j \mid Y_{<j}) \le 0.
+\]
+\end{lemma}
+
+\begin{proof}
+For each $j \in \{0,\dots,k-1\}$, let $P_j(v) = \Prob(Y_{<j} = v)$ and $y_j(v) = \Prob(Y_j = 0 \mid Y_{<j} = v)$. Integrating~\eqref{eq:M0} against the product distribution $P_j \otimes P_j$ gives
+\[
+  2\,\Prob(Y_j = 0)\,H(Y_j \mid Y_{<j})
+  = \sum_{v_1, v_2} P_j(v_1)P_j(v_2)\bigl(y_j(v_1)H(y_j(v_2)) + y_j(v_2)H(y_j(v_1))\bigr)
+  \le 2 m_0\, L_j(\alpha_0, \beta_0).
+\]
+Dividing by $2$, summing over $j = 0, \dots, k-1$, and applying~\eqref{eq:sumL} and the chain rule gives
+\[
+  \sum_{j=0}^{k-1} \Prob(Y_j = 0)\,H(Y_j \mid Y_{<j})
+  \le m_0 \sum_{j=0}^{k-1} L_j(\alpha_0, \beta_0)
+  \le m_0 \ln|T|
+  = m_0 \sum_{j=0}^{k-1} H(Y_j \mid Y_{<j}). \qedhere
+\]
+\end{proof}
+
+\subsection{The Two Pointwise Inequalities}
+
+Our main reduction reduces Theorem~\ref{thm:main} to two explicit inequalities on $[0,1]^2$ using the parameters of Table~\ref{tab:params}:
+\begin{align}
+  2m\bigl(w_0' H(uv) + w_4' \psi(u)\psi(v)\bigr) + \mu\,uv(u+v-2s_*) &\ge (1+\gamma)\bigl(u H(v) + v H(u)\bigr),
+  \tag{\textsc{Ineq~A}} \label{eq:ineqA} \\
+  2m\bigl(w_0' H(uv) + w_4' \psi(u)\psi(v)\bigr) &\ge \bigl(1+\gamma - \lambda(s_* - m_0)\bigr)\bigl(u H(v) + v H(u)\bigr) \nonumber \\
+  &\quad + \lambda\bigl|u H(v) - v H(u)\bigr|.
+  \tag{\textsc{Ineq~B}} \label{eq:ineqB}
+\end{align}
+
+\subsection{Five-Step Finite-Sum Proof of the Main Reduction}
+
+We now state and prove the central reduction theorem (\code{entropy\_reduction\_greedy\_fiber} in \code{GreedyFiber.lean}).
+
+\begin{theorem}[Greedy-Ordering and Frozen-Fiber Reduction]
+\label{thm:reduction}
+Assume~\eqref{eq:M0}, \eqref{eq:ineqA}, and~\eqref{eq:ineqB} hold on $[0,1]^2$, together with $H(r_{\ell_0}(x,y)) \ge \psi(x)\psi(y)$ and the parameter conditions of Table~\ref{tab:params}. Then $\cUC \ge 1 - m$.
+\end{theorem}
+
+\begin{proof}
+Let $\F \subseteq 2^{\mathrm{Fin}\,n}$ be a finite union-closed family containing a nonempty set $A_0 \in \F$. If $|\F| \le 1$, then $|\F| = 1$ and any $x_0 \in A_0$ has frequency $1 \ge 1 - m$. Assume therefore $|\F| \ge 2$ and suppose for contradiction that every $x \in \mathrm{Fin}\,n$ has frequency strictly less than $(1-m)|\F|$. Passing to the indicator set $S_0 \subseteq \{0,1\}^n$ gives a nonempty union-closed set with $|S_0| = |\F| \ge 2$ and $\Prob_{X \sim \mathrm{Unif}(S_0)}(X_i = 0) > m$ for all $i \in \mathrm{Fin}\,n$.
+
+\medskip\noindent\textbf{Step 1: Greedy Coordinate Ordering (\code{greedy\_swap\_ordering}).}
+For any $r \le n$, any $j \in \mathrm{Fin}\,n$, and any distribution $p'$ on $\{0,1\}^n$, let $q_A(\alpha) := \Prob(X_{<r} = \alpha)$ and $S_{r,j}(\alpha) := \Prob(X_j = 0 \mid X_{<r} = \alpha)$ for $\alpha \in \{0,1\}^r$ (\code{prefixCondZeroProb}), and define the greedy discriminant functional (\code{greedyPhi}):
+\begin{align*}
+  \Phi'_\gamma(p', r, j) &:= w_0' \sum_{\alpha_1, \alpha_2} q_A(\alpha_1)q_A(\alpha_2)\, H\bigl(S_{r,j}(\alpha_1)S_{r,j}(\alpha_2)\bigr) \\
+  &\quad + w_4' \biggl(\sum_\alpha q_A(\alpha)\,\psi(S_{r,j}(\alpha))\biggr)^2
+  - (1+\gamma) \sum_\alpha q_A(\alpha)\,H(S_{r,j}(\alpha)).
+\end{align*}
+Notice that if we apply the transposition $\sigma = \mathrm{swap}(r, j)$ to the coordinates of $S'$, then: (i)~the first $r$ coordinates are untouched, so $L_i$ and $H_i$ for $i < r$ are unchanged; (ii)~the new coordinate at position $r$ has $L_r(w_0', w_4') - (1+\gamma) H_r = \Phi'_\gamma(p', r, j)$; and (iii)~cardinality, union-closedness, and the marginal condition $p'_i > m$ for all $i$ are preserved.
+
+By finite induction on $n - r$ starting from $r = 0$, as long as there exists $j \ge r$ with $\Phi'_\gamma(p', r, j) \ge 0$, we swap coordinates $r$ and $j$ and increment $r$. When the process terminates, we obtain a split $r \le n$ and a union-closed set $S'$ with $|S'| = |S_0| \ge 2$, $p' = \mathrm{Unif}(S')$, and $p'_i > m$ for all $i$, such that:
+\begin{itemize}[leftmargin=2em]
+  \item For every prefix coordinate $i < r$: $L_i(w_0', w_4') \ge (1+\gamma) H_i$.
+  \item For every suffix coordinate $j \ge r$: $\Phi'_\gamma(p', r, j) < 0$.
+\end{itemize}
+
+\medskip\noindent\textbf{Step 2: Second-Moment Positivity on Suffix Coordinates (\code{second\_moment\_pos\_of\_ineqA}).}
+Let $s := n - r$ and fix any suffix index $k \in \{0,\dots,s-1\}$, setting $i := r + k$. Write $q_A(\alpha) = \Prob(X_{<r}=\alpha)$ and $S_k(\alpha) = S_{r,i}(\alpha)$. Let $E_S := \sum_\alpha q_A(\alpha) S_k(\alpha) = \Prob(X_i = 0) > m$ and $E_H := \sum_\alpha q_A(\alpha) H(S_k(\alpha)) \ge 0$. Integrating~\eqref{eq:ineqA} against $q_A \otimes q_A$ yields
+\begin{align*}
+  2(1+\gamma) E_S E_H
+  &\le 2m\Bigl(w_0' \sum_{\alpha_1,\alpha_2} q_A(\alpha_1)q_A(\alpha_2) H(S_k(\alpha_1)S_k(\alpha_2)) + w_4' \bigl(\sum_\alpha q_A(\alpha)\psi(S_k(\alpha))\bigr)^2\Bigr) \\
+  &\quad + 2\mu E_S \sum_\alpha q_A(\alpha)\, S_k(\alpha)\bigl(S_k(\alpha) - s_*\bigr).
+\end{align*}
+Since $\Phi'_\gamma(p', r, i) < 0$, the first term on the right is strictly less than $2m(1+\gamma) E_H \le 2 E_S (1+\gamma) E_H$. Because $\mu > 0$ and $E_S > 0$, we conclude strictly:
+\begin{equation}
+\label{eq:mom_pos}
+  \sum_{\alpha \in \{0,1\}^r} q_A(\alpha)\, S_k(\alpha)\bigl(S_k(\alpha) - s_*\bigr) > 0.
+\end{equation}
+
+\medskip\noindent\textbf{Step 3: Four-Line Finite-Sum Martingale Absolute-Difference Bound (\code{martingale\_abs\_diff\_bound}).}
+Now refine to the full prefix $v \in \{0,1\}^{r+k}$ of coordinate $i = r+k$. Write $P(v) := P_i(v)$, $x(v) := x_i(v)$, $H_v := H(x(v))$, and $s(v) := S_k(v_{<r}) \in [0,1]$, where $v_{<r}$ denotes the first $r$ bits of $v$. By the tower property of finite sums,
+\[
+  \sum_v P(v) x(v) = E_S, \qquad
+  \sum_v P(v) s(v) x(v) = \sum_\alpha q_A(\alpha) S_k(\alpha) \sum_{v : v_{<r} = \alpha} \frac{P(v)}{q_A(\alpha)} x(v) = \sum_\alpha q_A(\alpha) S_k(\alpha)^2.
+\]
+Hence~\eqref{eq:mom_pos} becomes
+\begin{equation}
+\label{eq:mom_v}
+  \sum_v P(v) s(v) x(v) - s_* E_S > 0.
+\end{equation}
+Let $E_H' := \sum_v P(v) H_v = H_i$. We claim that for any nonnegative weights $P$, real functions $x, H$, and $s(v) \in [0,1]$:
+\begin{equation}
+\label{eq:martingale}
+  2\Bigl(E_S \sum_v P(v) s(v) H_v - E_H' \sum_v P(v) s(v) x(v)\Bigr)
+  \ge -\sum_{v, w} P(v) P(w)\bigl|x(v) H_w - x(w) H_v\bigr|.
+\end{equation}
+The proof takes four elementary lines:
+\begin{align*}
+  2\Bigl(E_S \sum_v P(v) s(v) H_v - E_H' \sum_v P(v) s(v) x(v)\Bigr)
+  &= 2 \sum_v P(v)\, s(v)\bigl(E_S H_v - E_H' x(v)\bigr) \\
+  &\ge 2 \sum_v P(v) \min\bigl(0,\, E_S H_v - E_H' x(v)\bigr) \\
+  &\ge 2 \sum_{v, w} P(v) P(w) \min\bigl(0,\, x(w) H_v - x(v) H_w\bigr) \\
+  &= -\sum_{v, w} P(v) P(w)\bigl|x(v) H_w - x(w) H_v\bigr|,
+\end{align*}
+using $s(v) \in [0,1]$ in line~2, $\min(0, \sum_w P(w) d_w) \ge \sum_w P(w)\min(0, d_w)$ in line~3, and symmetrization $\min(0, d) + \min(0, -d) = -|d|$ in line~4.
+
+\medskip\noindent\textbf{Step 4: Combining \eqref{eq:ineqB} with Steps~2--3.}
+Integrating~\eqref{eq:ineqB} against $P \otimes P$ and using $m < E_S$ and $L_i(w_0', w_4') \ge 0$ gives
+\[
+  2 E_S L_i(w_0', w_4') \ge 2m L_i(w_0', w_4')
+  \ge 2\bigl(1+\gamma - \lambda(s_* - m_0)\bigr) E_S E_H' + \lambda \sum_{v,w} P(v)P(w)|x(v)H_w - x(w)H_v|.
+\]
+Applying~\eqref{eq:martingale} to the absolute-difference sum and adding $2\lambda E_H'\bigl(\sum_v P(v)s(v)x(v) - s_* E_S\bigr) \ge 0$ (from~\eqref{eq:mom_v} and $E_H' \ge 0$), the terms $2\lambda E_H' \sum_v P(v)s(v)x(v)$ cancel identically, leaving
+\[
+  2 E_S \cdot (1+\gamma) E_H' \le 2 E_S \biggl(L_i(w_0', w_4') + \lambda \sum_v P(v)\bigl(s(v) - m_0\bigr) H_v\biggr).
+\]
+Dividing by $2 E_S > 0$ yields the compensated suffix surplus inequality for every $k \in \{0,\dots,s-1\}$:
+\begin{equation}
+\label{eq:step4}
+  (1+\gamma) H_{r+k} \le L_{r+k}(w_0', w_4') + \lambda \sum_{v \in \{0,1\}^{r+k}} P_{r+k}(v)\bigl(S_k(v_{<r}) - m_0\bigr) H(x_{r+k}(v)).
+\end{equation}
+
+\medskip\noindent\textbf{Step 5: Summing and Applying the $A$-Frozen Fiber Lemma (\code{sum\_frozen\_fiber\_offset\_le\_zero}).}
+Summing Step~1 over $i < r$ and~\eqref{eq:step4} over $k = 0,\dots,s-1$ gives
+\begin{equation}
+\label{eq:total}
+  (1+\gamma)\sum_{i=0}^{n-1} H_i
+  \le \sum_{i=0}^{n-1} L_i(w_0', w_4')
+    + \lambda \sum_{k=0}^{s-1} \sum_{v \in \{0,1\}^{r+k}} P_{r+k}(v)\bigl(S_k(v_{<r}) - m_0\bigr) H(x_{r+k}(v)).
+\end{equation}
+Regrouping the double sum on the right by the coarse prefix $\alpha = v_{<r} \in \{0,1\}^r$, every empty fiber $T_\alpha = \emptyset$ contributes $0$, while every nonempty fiber $T_\alpha$ is union-closed with $S_k(\alpha) = \Prob_{Y \sim \mathrm{Unif}(T_\alpha)}(Y_k = 0)$ and $\sum_{v : v_{<r}=\alpha} P_{r+k}(v) H(x_{r+k}(v)) = q_A(\alpha)\, H_{T_\alpha}(Y_k \mid Y_{<k})$. Therefore, by Lemma~\ref{lem:fiber},
+\[
+  \sum_{\alpha \in \{0,1\}^r} q_A(\alpha) \sum_{k=0}^{s-1} \bigl(\Prob_{T_\alpha}(Y_k = 0) - m_0\bigr) H_{T_\alpha}(Y_k \mid Y_{<k}) \le 0.
+\]
+Since $\lambda > 0$, combining~\eqref{eq:total} with~\eqref{eq:sumL} and the chain rule $\sum_i H_i = \ln|S'| > 0$ (as $|S'| \ge 2$) yields $(1+\gamma)\ln|S'| \le \ln|S'|$, contradicting $\gamma > 0$.
+\end{proof}
+
+% ============================================================================
+\section{Analytic Reductions to Compact Rectangles}
+\label{sec:analytic}
+% ============================================================================
+
+To discharge the hypotheses of Theorems~\ref{thm:baseline} and~\ref{thm:reduction}, we must prove:
+\begin{enumerate}[leftmargin=2em]
+  \item the tuned kernel product bound $H(r_{\ell_0}(x,y)) \ge \psi(x)\psi(y)$ on $[0,1]^2$ (\code{kernel\_bound\_tuned}),
+  \item the Milestone~1 mixture inequality~\eqref{eq:M0} (\code{mixture\_bound\_tuned}),
+  \item the Milestone~2 pointwise inequalities~\eqref{eq:ineqA} (\code{ineqA\_proved}) and~\eqref{eq:ineqB} (\code{ineqB\_proved}).
+\end{enumerate}
+Following Costa--Sadhu~\cite{CostaSadhu2026}, we prove all analytic tail bounds with purely elementary calculus (zero infinite series) and reduce each two-variable inequality to a compact rectangle in symmetrized logarithmic coordinates.
+
+\subsection{The Tuned Kernel Product Inequality (\code{KernelBound.lean})}
+
+For $x, y \in [0,1]$, recall $r_{\ell_0}(x,y) = xy(1 + \tau_0(1-x)(1-y))$ and $g_{\ell_0}(x) = r_{\ell_0}(x,x)$ with $\ell_0 = 1409/2000$ and $\tau_0 = \ell_0^2$. Our proof of \code{kernel\_bound\_tuned} proceeds via three elementary lemmas:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{One-variable log-entropy inequality (\code{lem\_entropy\_one\_var})}: On $(0, 1/2)$, $u \mapsto u\frac{H'(u)}{H(u)}$ satisfies a second-order differential inequality showing concavity of $\ln H$ in logarithmic coordinates.
+  \item \textbf{Elasticity monotonicity (\code{lem\_M\_strictAnti})}: The auxiliary elasticity function $M(u)$ is strictly decreasing on $(0,1)$.
+  \item \textbf{Exact $(3,3)$ Bernstein certificate (\code{lem\_bernstein\_tuned})}: On $[0, 45/64]^2$, the algebraic kernel condition reduces to a bivariate polynomial of bidegree $(3,3)$ whose 16 rational Bernstein coefficients are all explicitly nonnegative (discharged in Lean by \code{ring} and \code{positivity}). Together with $g_{\ell_0}(45/64) > 1/2$ (\code{gTuned\_45\_64\_gt\_half}) and symmetry, this proves $H(r_{\ell_0}(x,y)) \ge \psi(x)\psi(y)$ on all of $[0,1]^2$.
+\end{itemize}
+
+\subsection{Logarithmic Coordinates and Auxiliary Functions}
+
+For $x, y \in (0,1)$ with $y \le x$, set $s := -\ln x$ and $\sigma := -\ln y$, so $0 < s \le \sigma$. Define
+\[
+  G(u) := e^u H(e^{-u}) \quad (u > 0), \qquad
+  W_0(u) := e^{2u} H\bigl(g_{\ell_0}(e^{-u})\bigr) \quad (u > 0),
+\]
+with $G(0) = W_0(0) = 0$. In \code{KernelBound.lean}, we prove purely analytically that $G$ and $W_0$ are strictly increasing on $[0,\infty)$, $u < G(u) < u+1$, $G'(u) > 1$, $-1/u < G''(u) < 0$, and the subadditivity deficit $D(s, \sigma) := G(s) + G(\sigma) - G(s+\sigma)$ satisfies three key upper bounds:
+\begin{align*}
+  D(s,\sigma) &< G(s) \quad (\code{G\_deficit\_lt\_sub}), \qquad
+  D(s,\sigma) < 1 \quad (\code{G\_deficit\_lt\_one}), \\
+  D(s,\sigma) &< (s+\sigma) H\Bigl(\frac{s}{s+\sigma}\Bigr) \le 2\sqrt{s\sigma} \quad (\code{G\_deficit\_lt\_H\_bin}).
+\end{align*}
+Introducing symmetrized coordinates
+\[
+  t := \frac{s + \sigma}{2}, \qquad \xi := \frac{\sigma - s}{s + \sigma} \in [0, 1),
+\]
+so that $s = t(1-\xi)$ and $\sigma = t(1+\xi)$, dividing~\eqref{eq:M0}, \eqref{eq:ineqA}, and~\eqref{eq:ineqB} by $2mxy$ (with $m_0$ for Milestone~1 and $m$ for Milestone~2) transforms them into nonnegativity of:
+\begin{align*}
+  F_0(s, \sigma) &:= \alpha_0 G(s+\sigma) - \frac{G(s)+G(\sigma)}{2m_0} + \beta_0 \sqrt{W_0(s)W_0(\sigma)}, \\
+  F_A(s, \sigma) &:= w_0' G(s+\sigma) + w_4' \sqrt{W_0(s)W_0(\sigma)} - c_A\bigl(G(s)+G(\sigma)\bigr) + \frac{\mu}{2m}\bigl(e^{-s} + e^{-\sigma} - 2s_*\bigr), \\
+  F_B(s, \sigma) &:= w_0' G(s+\sigma) + w_4' \sqrt{W_0(s)W_0(\sigma)} - \chiM G(\sigma) - \cloM G(s).
+\end{align*}
+Notice that for $0 < s \le \sigma$, monotonicity of $G$ gives $G(s) \le G(\sigma)$, i.e., $y H(x) \le x H(y)$, which \emph{automatically eliminates the absolute value} $|x H(y) - y H(x)| = x H(y) - y H(x)$ in~\eqref{eq:ineqB}!
+
+\subsection{Milestone~1 Analytic Reduction (\code{mixture\_from\_compact})}
+
+In \code{KernelBound.lean}, we prove analytically on the tails $(0, 1/1000] \cup [8, \infty)$ that $W_0(v) \ge \frac{8}{5}G(v)$ (\code{W0\_ge\_eight\_fifths\_G\_of\_mid}) and $G(16v) \ge \frac{178}{25} G(v)$ (\code{G16\_ge\_of\_mid}), leaving only the compact interval $[1/1000, 8]$ for 1D interval verification. Writing $F_0(s,\sigma) = (\alpha_0 - \frac{1}{2m_0})G(s+\sigma) - \frac{D}{2m_0} + \beta_0\sqrt{W_0(s)W_0(\sigma)}$, three analytic tail cases hold:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Case~1} ($G(\sigma) \ge \frac{178}{25}G(s)$): $\sqrt{W_0(s)W_0(\sigma)} \ge \frac{8}{5}\sqrt{\frac{178}{25}}G(s)$ beats $D/(2m_0) < G(s)/(2m_0)$ via \code{cert\_scalar1}.
+  \item \textbf{Case~2} ($s \ge 2$): $\sqrt{W_0(s)W_0(\sigma)} \ge W_0(2)$ beats $D/(2m_0) < 1/(2m_0)$ via \code{cert\_scalar2}.
+  \item \textbf{Case~3} ($\sigma \le 2^{-10}$): $W_0(w) \ge 2w(8\ln 2)$ gives $\sqrt{W_0(s)W_0(\sigma)} \ge 16\ln 2 \cdot \sqrt{s\sigma}$, beating $D/(2m_0) < 2\sqrt{s\sigma}/(2m_0)$ via \code{cert\_scalar3}.
+\end{itemize}
+Outside Cases~1--3, we have $\sigma < 16s$, $s < 2$, and $\sigma > 1/1024$, which forces $(t,\xi) \in Q_1 := [1/2048, 17] \times [0, 15/17]$.
+
+\subsection{Milestone~2 Analytic Reduction (\code{Milestone2Analytic.lean})}
+
+For Milestone~2, we reuse \code{cert\_W0\_mid} ($W_0(v) \ge \frac{8}{5}G(v)$ on $[1/1000, 8]$) directly and prove four new purely analytic results:
+
+\begin{lemma}[Five-Line Positivity Lemma; \code{phi\_A\_pos}]
+\label{lem:phiA}
+For every $v > 0$,
+\[
+  (w_0' - c_A)\, G(v) + \frac{\mu}{m}\bigl(e^{-v} - s_*\bigr) > 0.
+\]
+\end{lemma}
+
+\begin{proof}
+Set $a := w_0' - c_A \approx 0.007419 > 0$ and $b := \frac{\mu}{m} - a \approx 0.022565$. Direct rational arithmetic verifies $b > 3a > e \cdot a$ (hence $\ln(b/a) > 1$) and $\frac{\mu}{m} s_* < 3a$. Using $\ln(1 - e^{-v}) \le -e^{-v}$ in $G(v) = v - (e^v - 1)\ln(1 - e^{-v})$ gives $G(v) \ge v + 1 - e^{-v}$. Applying $e^{z} \ge 1 + z$ at $z = \ln(b/a) - v$ yields $b e^{-v} \ge a(1 + \ln(b/a) - v)$. Adding $a G(v) \ge a(v + 1 - e^{-v})$ cancels $v$ and gives $a G(v) + \frac{\mu}{m} e^{-v} = a G(v) + (a+b)e^{-v} \ge a(2 + \ln(b/a)) > 3a > \frac{\mu}{m} s_*$.
+\end{proof}
+
+\begin{lemma}[Purely Analytic Scalar Bounds and 1D Tail Reduction]
+\label{lem:m2_analytic}
+The following hold purely analytically (without interval arithmetic):
+\begin{enumerate}[leftmargin=2em]
+  \item $\chiM < 8 w_4' \ln 2$ (\code{scalar3\_m2}) and $\chiM < w_4' W_0(2)$ (\code{scalar2\_m2}), proved directly from Mathlib's \code{Real.log\_two\_gt\_d9} and \code{Real.exp\_one\_gt\_d9}.
+  \item $G(24v) \ge 9 G(v)$ holds analytically for all $v \in (0, 1/1000] \cup [8, \infty)$ (\code{G24\_ge\_of\_mid}).
+\end{enumerate}
+\end{lemma}
+
+Using Lemma~\ref{lem:phiA}, we rewrite $F_A$ as
+\[
+  F_A(s,\sigma) - \bigl(w_4'\sqrt{W_0(s)W_0(\sigma)} - c_A D\bigr)
+  = (w_0' - c_A)\Bigl(G(s+\sigma) - \frac{G(s)+G(\sigma)}{2}\Bigr)
+    + \frac{1}{2}\phi_A(s) + \frac{1}{2}\phi_A(\sigma) > 0,
+\]
+and similarly for $F_B$:
+\[
+  F_B(s,\sigma)
+  = (w_0' - \chiM) G(s+\sigma) + (\chiM - \cloM) G(s) + \bigl(w_4'\sqrt{W_0(s)W_0(\sigma)} - \chiM D\bigr).
+\]
+Consequently, both $F_A$ and $F_B$ are strictly positive in the exact same three analytic tail regions:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Case~1} ($G(\sigma) \ge 9 G(s)$): $\sqrt{W_0(s)W_0(\sigma)} \ge \frac{8}{5}\cdot 3\, G(s) = \frac{24}{5} G(s)$. Since $c_A < \frac{24}{5} w_4'$ (\code{case1\_margin\_A}) and $\cloM < \frac{24}{5} w_4'$ (\code{case1\_margin\_B}, noting $(\chiM - \cloM)G(s) - \chiM D > -\cloM G(s)$), both $F_A > 0$ and $F_B > 0$.
+  \item \textbf{Case~2} ($s \ge 2$): $D < 1$ and $\sqrt{W_0(s)W_0(\sigma)} \ge W_0(2)$ beat $c_A < \chiM < w_4' W_0(2)$.
+  \item \textbf{Case~3} ($\sigma \le 2^{-10}$): $D < 2\sqrt{s\sigma}$ and $\sqrt{W_0(s)W_0(\sigma)} \ge 16\ln 2 \cdot \sqrt{s\sigma}$ beat $c_A < \chiM < 8 w_4' \ln 2$.
+\end{itemize}
+Outside Cases~1--3, Lemma~\ref{lem:m2_analytic}(2) gives $\sigma < 24s$, $s < 2$, and $\sigma > 1/1024$, forcing
+\[
+  (t, \xi) \in Q_2 := \Bigl[\frac{1}{2048},\, 25\Bigr] \times \Bigl[0,\, \frac{23}{25}\Bigr].
+\]
+Finally, the boundary cases $x \in \{0,1\}$ or $y \in \{0,1\}$ are handled analytically: at $x = 1, y \in (0,1)$, \eqref{eq:ineqA} follows directly from Lemma~\ref{lem:phiA}, while \eqref{eq:ineqB} reduces to $2m w_0' H(y) \ge (1+\gamma+\lambda(1+m_0-s_*))H(y)$, i.e., $w_0' \ge \chiM$. This yields \code{ineqA\_from\_compact} and \code{ineqB\_from\_compact}, together with explicit first-order partial derivative lemmas (\code{hasDerivAt\_F\_A\_coord\_t}, \code{hasDerivAt\_F\_A\_coord\_xi}, \code{hasDerivAt\_F\_B\_coord\_t}, \code{hasDerivAt\_F\_B\_coord\_xi}).
+
+% ============================================================================
+\section{Pure-Kernel Interval Arithmetic and Certificate Verification}
+\label{sec:cert}
+% ============================================================================
+
+To verify all compact-domain inequalities inside Lean~4's trusted kernel without \code{native\_decide} (which bypasses the kernel by invoking compiled native code), we built a custom fixed-precision integer interval-arithmetic engine in \code{IntervalCert.lean} (4,058 lines) and \code{Milestone2CertEngine.lean} (1,558 lines).
+
+\subsection{Fixed-Precision \texorpdfstring{$S = 2^{56}$}{S = 2\textasciicircum 56} Integer Interval Engine}
+
+Every real number is enclosed in an interval $\mathrm{IV} = \langle \mathrm{lo}, \mathrm{hi} \rangle \in \Z \times \Z$ representing $[\mathrm{lo}/S, \mathrm{hi}/S]$ with fixed scaling factor
+\[
+  S := 2^{56} = 72057594037927936 \approx 7.2 \times 10^{16},
+\]
+providing roughly 17 decimal digits of precision. Key engineering features that make pure-kernel \code{decide} reduction fast (a few minutes total across all modules) include:
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Pure \code{Nat} Horner evaluation}: Point evaluations \code{expPt} and \code{logPt} reduce range-reduced inputs using unsigned \code{Nat} arithmetic (benefiting from GMP big-integer acceleration in Lean's kernel) and a non-recursive binary \code{fastLog2}, with outward-rounded error bounds proved sound against Mathlib's \code{Real.exp} and \code{Real.log}.
+  \item \textbf{Narrow-interval concavity and reciprocal reuse}: For $u \in [u_{\mathrm{lo}}, u_{\mathrm{hi}}]$, we compute $e^{-u}$ once and reuse $e^u = 1/e^{-u}$, while enclosing $\ln(1 - e^{-u})$ via endpoint evaluations and concavity rather than naive interval propagation.
+  \item \textbf{First-order mean-value trees with $2^{28}$-aligned midpoints}: On a box $[t_{\mathrm{lo}}, t_{\mathrm{hi}}] \times [\xi_{\mathrm{lo}}, \xi_{\mathrm{hi}}]$, a leaf either evaluates $F$ directly (\code{.direct}) or applies the first-order mean-value bound at a $2^{28}$-aligned midpoint $(t_0, \xi_0)$ (\code{.mv}):
+  \[
+    F(t, \xi) \ge F(t_0, \xi_0) - |\partial_t F|_{\max} \cdot \max(t_0 - t_{\mathrm{lo}},\, t_{\mathrm{hi}} - t_0) - |\partial_\xi F|_{\max} \cdot \max(\xi_0 - \xi_{\mathrm{lo}},\, \xi_{\mathrm{hi}} - \xi_0).
+  \]
+  In \code{Milestone2CertEngine.lean}, bundled evaluators (\code{valBundleIV}, \code{gradBundleIV}) share all transcendental calls across $G, G', W_0, W_0'$ simultaneously.
+  \item \textbf{Zero Hessian certificates for Milestone~2}: In Milestone~1, $F_0$ vanishes tangentially at the contact point $(t_c, 0)$ (where $t_c \approx 0.3698$), requiring a 71-leaf positive-definite Hessian certificate on $[t_c \pm 1/32] \times [0, 1/32]$ (\code{cert\_contact\_box}, certified margin $+2.3046 \times 10^{-8}$). In Milestone~2, the strict surplus $\gamma = 10^{-5}$ keeps both $F_A$ and $F_B$ strictly positive everywhere on $Q_2$ with minimum certified margins exceeding $+5.4 \times 10^{-5}$---over $2{,}300\times$ larger than Milestone~1---eliminating Hessian certificates completely.
+\end{enumerate}
+
+\subsection{Certificate Statistics}
+
+Table~\ref{tab:certs} summarizes every kernel-verified certificate across Milestones~1 and~2, generated by \code{scripts/gen\_baseline\_cert.py} (2.8\,s) and \code{scripts/gen\_m2\_cert.py} (5.0\,s) and independently checked by Lean's kernel via \code{by decide}.
+
+\begin{table}[ht]
+\centering
+\caption{Summary of pure-kernel (\code{by decide}) numerical certificates for Milestones~1 and~2.}
+\label{tab:certs}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llllrrl@{}}
+\toprule
+Ms. & Lean Theorem & Domain & Method & Segs/Lvs & Chunks & Min Margin \\
+\midrule
+M1 & \code{cert\_W0\_mid} & $[1/1000, 8]$ & 1D monotone grid & 156 & 4 & $> 0$ \\
+M1 & \code{cert\_G16\_mid} & $[1/1000, 8]$ & 1D monotone grid & 176 & 4 & $> 0$ \\
+M1 & \code{cert\_contact\_box} & $[t_c \pm \tfrac{1}{32}] \times [0, \tfrac{1}{32}]$ & Pos.-def.\ Hessian & 71 & 1 & $+2.30 \times 10^{-8}$ \\
+M1 & \code{cert\_compact} & $[1/2048, 17] \times [0, 15/17]$ & Direct + MV + box & 791 & 22 & $> 0$ \\
+\midrule
+M2 & \code{cert\_G24\_mid} & $[1/1000, 8]$ & 1D monotone grid & 35 & 1 & $+2.42 \times 10^{-2}$ \\
+M2 & \code{cert\_compact\_A} & $[1/2048, 25] \times [0, 23/25]$ & Direct (8) + MV (593) & 601 & 22 & $+5.82 \times 10^{-5}$ \\
+M2 & \code{cert\_compact\_B} & $[1/2048, 25] \times [0, 23/25]$ & Direct (8) + MV (881) & 889 & 30 & $+5.43 \times 10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Formalization in Lean 4}
+\label{sec:lean}
+% ============================================================================
+
+The entire proof---from the definition of a finite union-closed family to both main theorems---is formalized in 13 Lean~4 files totaling 13,378 lines under Lean~4.36.0 and Mathlib~v4.36.0. No measure theory is imported; the discrete entropy engine (\code{DiscreteEntropy.lean}, 726 lines) is built purely on finite sums (\code{Finset.sum}) and \code{Real.log}.
+
+\subsection{Module Architecture and Paper-to-Lean Correspondence}
+
+The module dependency graph is a clean acyclic DAG:
+\begin{center}
+\small
+\code{DiscreteEntropy} $\to$ \code{Coupling} $\to$ \code{GreedyFiber} $\to$ \code{Proposals} $\to$ \code{Main}, \\
+\code{KernelBound} $\to$ \{\code{IntervalCert}, \code{Milestone2Analytic}\} $\to$ \{\code{MixtureCert}, \code{Milestone2CertEngine} $\to$ \code{Milestone2CertA/B}\} $\to$ \code{Proposals}.
+\end{center}
+Table~\ref{tab:mapping} gives the exact correspondence between the mathematical results in this paper and their Lean~4 declarations.
+
+\begin{table}[ht]
+\centering
+\caption{Correspondence between paper results and Lean~4 declarations (all in namespace \code{Proposal4\_UnionClosed}, except engine internals in \code{IntervalCert}).}
+\label{tab:mapping}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l l >{\raggedright\arraybackslash}p{6.5cm}@{}}
+\toprule
+Paper Result / Construction & Lean 4 File & Declaration Name \\
+\midrule
+Union-closed family \& lower bound & \code{Proposals.lean} & \code{IsUnionClosed}, \code{IsUnionClosedLowerBound} \\
+Theorem~\ref{thm:baseline} ($\cUC \ge 0.38288525$) & \code{Proposals.lean} & \code{baseline\_uc\_2610\_02295} \\
+Theorem~\ref{thm:main} ($\cUC \ge 0.3830$) & \code{Proposals.lean} & \code{target\_uc\_03830} \\
+\midrule
+Chain rule \& union entropy bound & \code{DiscreteEntropy.lean} & \code{shannonEnt\_chain\_rule}, \code{shannonEnt\_union\_ge\_sum\_pair\_condEnt} \\
+Conditionally i.i.d.\ protocol & \code{Coupling.lean} & \code{FinCondIIDProtocol}, \code{example5Protocol} \\
+Cauchy--Schwarz correlation~\eqref{eq:cs} & \code{Coupling.lean} & \code{coupledPrefixMarg\_prod\_ge\_sq} \\
+Two-protocol baseline reduction & \code{Coupling.lean} & \code{entropy\_reduction\_example5} \\
+\midrule
+Tuned kernel product bound & \code{KernelBound.lean} & \code{kernel\_bound\_tuned}, \code{lem\_bernstein\_tuned} \\
+M1 analytic tail \& compact red. & \code{KernelBound.lean} & \code{W0\_ge\_eight\_fifths\_G\_of\_mid}, \code{G16\_ge\_of\_mid}, \code{mixture\_from\_compact} \\
+$S=2^{56}$ interval engine & \code{IntervalCert.lean} & \code{checkGridW0G\_sound}, \code{checkContactBox\_sound}, \code{checkTree2D\_sound} \\
+M1 certified mixture~\eqref{eq:M0} & \code{MixtureCert.lean} & \code{cert\_W0\_mid}, \code{cert\_G16\_mid}, \code{cert\_contact\_box}, \code{mixture\_bound\_tuned} \\
+\midrule
+Lemma~\ref{lem:fiber} (Weighted fiber) & \code{GreedyFiber.lean} & \code{weighted\_unionClosed\_fiber\_le} \\
+Step~1 (Greedy ordering) & \code{GreedyFiber.lean} & \code{greedy\_swap\_ordering} \\
+Step~2 (Second-moment pos.) & \code{GreedyFiber.lean} & \code{second\_moment\_pos\_of\_ineqA} \\
+Step~3 (Martingale abs.-diff.) & \code{GreedyFiber.lean} & \code{martingale\_abs\_diff\_bound} \\
+Step~5 (Frozen fiber sum) & \code{GreedyFiber.lean} & \code{sum\_frozen\_fiber\_offset\_le\_zero} \\
+Theorem~\ref{thm:reduction} (Main M2 red.) & \code{GreedyFiber.lean} & \code{entropy\_reduction\_greedy\_fiber} \\
+\midrule
+Lemma~\ref{lem:phiA} (Five-line pos.) & \code{Milestone2Analytic.lean} & \code{phi\_A\_pos} \\
+Lemma~\ref{lem:m2_analytic} (Scalars \& $G(24v)$) & \code{Milestone2Analytic.lean} & \code{scalar2\_m2}, \code{scalar3\_m2}, \code{G24\_ge\_of\_mid} \\
+M2 compact reductions & \code{Milestone2Analytic.lean} & \code{ineqA\_from\_compact}, \code{ineqB\_from\_compact} \\
+M2 bundled interval engine & \code{Milestone2CertEngine.lean} & \code{checkGridG24\_sound}, \code{checkTreeA\_sound}, \code{checkTreeB\_sound} \\
+Certified~\eqref{eq:ineqA} & \code{Milestone2CertA.lean} & \code{cert\_G24\_mid}, \code{cert\_compact\_A}, \code{ineqA\_proved} \\
+Certified~\eqref{eq:ineqB} & \code{Milestone2CertB.lean} & \code{cert\_compact\_B}, \code{ineqB\_proved} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Independent Axiom Audit and Verification}
+
+Running \code{lake build} compiles all 6,622 build jobs cleanly with zero \code{sorry} warnings. A full-repository regex scan for \code{sorry}, \code{admit}, \code{axiom}, \code{native\_decide}, \code{unsafe}, \code{implemented\_by}, and \code{partial} returns zero hits in executable Lean code. Executing \code{lake env lean LeanResearch/Main.lean} prints the verbatim axiom audit:
+{\scriptsize
+\begin{verbatim}
+'Proposal4_UnionClosed.baseline_uc_2610_02295' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Proposal4_UnionClosed.baseline_uc_2610_02295_proof' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Proposal4_UnionClosed.target_uc_03830' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Proposal4_UnionClosed.target_uc_03830_proof' depends on axioms: [propext, Classical.choice, Quot.sound]
+\end{verbatim}
+}
+Furthermore, the core definitions (\code{IsUnionClosed}, \code{HasNonemptyMember}, \code{freq}, \code{IsUnionClosedLowerBound}) and top-level theorem signatures in \code{LeanResearch/Proposals.lean} are completely standard and self-contained, ensuring that the formal statements match the classical mathematical conjecture with zero hidden assumptions.
+
+% ============================================================================
+\section{Discussion and Future Directions}
+\label{sec:discussion}
+% ============================================================================
+
+Our numerical exploration illuminates both the sharpness of the present two-variable relaxation and the path toward further improvements:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Ceiling of the current two-variable relaxation}: Within the~\eqref{eq:ineqA}--\eqref{eq:ineqB} reduction at fixed $\ell_0 = 1409/2000$, numerical optimization indicates a maximum achievable threshold of $c_{\max}(\ell_0) \approx 0.38303125$. Re-optimizing the Example~5 parameter to $\ell = 4/5$ raises this only slightly to $c_{\max} \approx 0.38305808$ (with no further gain from mixing multiple Example~5 protocols). Thus, reusing $\ell_0 = 1409/2000$ to certify $383/1000 = 0.3830$ sits right at the mathematical and engineering sweet spot of this relaxation.
+  \item \textbf{Potential of the unrelaxed frozen-fiber martingale framework}: In Step~3, the elementary bound~\eqref{eq:martingale} relaxes $s(v) \in [0,1]$ pointwise to $\{0,1\}$, discarding the conditional variance coupling between the coarse zero probability $S_k$ and the fine zero probability $x_k$. On 5-point adversarial search, the unrelaxed greedy-ordering + frozen-fiber framework reaches $\approx 0.3833$ at $\ell_0 = 0.7045$ and $\approx 0.3840$ at $\ell = 1.0$. Retaining tighter martingale variance coupling between $S_k$ and $x_k$ is therefore a promising avenue for pushing $\cUC$ past $0.3831$ and toward $0.384$.
+\end{itemize}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}
